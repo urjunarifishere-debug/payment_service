@@ -23,8 +23,10 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
-      - name: 3. Grant execute permission for mvnw
-        run: chmod +x mvnw
+      - name: 3. Set up Maven (no wrapper)
+        uses: stCarolas/setup-maven@v5
+        with:
+          maven-version: 3.9.9
 
       - name: 4. Build & Run Unit / ArchUnit Tests
         env:
@@ -34,7 +36,7 @@ jobs:
           PAYMENTS_INDEXED: 'true'
         run: |
           echo "Running unit, regression & ArchUnit fitness tests..."
-          ./mvnw -B verify
+          mvn -B verify
           echo "BUILD & ARCHITECTURE TESTS PASSED"
 
       - name: 5. Calculate SemVer from Commit Message (ADR-006)
@@ -64,7 +66,7 @@ jobs:
         run: |
           VER="${{ steps.semver.outputs.next_version }}"
           echo "Building JAR with version $VER"
-          ./mvnw -B -DskipTests package -Drevision="$VER"
+          mvn -B -DskipTests package -Drevision="$VER"
           ls -la target/*.jar
 
       - name: 7. Upload Artifact
