@@ -1,0 +1,75 @@
+name: Architecture CI & SemVer Pipeline (PaymentService)
+
+on:
+  push:
+    branches: [ main, ci-versioning ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  ci-verify-and-version:
+    name: Build, ArchUnit & SemVer (ADR-006)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 1. Checkout (full history for tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 2. Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: 3. Grant execute permission for mvnw
+        run: chmod +x mvnw
+
+      - name: 4. Build & Run Unit / ArchUnit Tests
+        env:
+          USER1_PASSWORD: password1
+          USER2_PASSWORD: password2
+          ADMIN_PASSWORD: adminpass
+          PAYMENTS_INDEXED: 'true'
+        run: |
+          echo "Running unit, regression & ArchUnit fitness tests..."
+          ./mvnw -B verify
+          echo "BUILD & ARCHITECTURE TESTS PASSED"
+
+      - name: 5. Calculate SemVer from Commit Message (ADR-006)
+        id: semver
+        run: |
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v1.0.0")
+          MSG=$(git log -1 --pretty=%B)
+          VERSION=${LAST_TAG#v}
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+
+          if echo "$MSG" | grep -qiE "BREAKING[ -]CHANGE"; then
+            MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
+            CHANGE_TYPE="MAJOR (breaking)"
+          elif echo "$MSG" | grep -qiE "^feat"; then
+            MINOR=$((MINOR + 1)); PATCH=0
+            CHANGE_TYPE="MINOR (non-breaking)"
+          else
+            PATCH=$((PATCH + 1))
+            CHANGE_TYPE="PATCH (non-breaking)"
+          fi
+
+          NEXT_VER="v${MAJOR}.${MINOR}.${PATCH}"
+          echo "next_version=$NEXT_VER" >> $GITHUB_OUTPUT
+          echo "Detected change: $CHANGE_TYPE -> Next version: $NEXT_VER"
+
+      - name: 6. Package Release Artifact (JAR with SemVer)
+        run: |
+          VER="${{ steps.semver.outputs.next_version }}"
+          echo "Building JAR with version $VER"
+          ./mvnw -B -DskipTests package -Drevision="$VER"
+          ls -la target/*.jar
+
+      - name: 7. Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: payment-service-${{ steps.semver.outputs.next_version }}
+          path: target/*.jar
+          retention-days: 14
